@@ -429,7 +429,7 @@ spec:
 {{- define "rondb.rolloutTarget" -}}
 {{- $mode := dict "isInstall" (include "rondb.isInstall" $) "isUpgrade" (include "rondb.isUpgrade" $) -}}
 {{- /* The rendered memory settings too: their defaults live in the template, so the same values can render them differently */ -}}
-{{ dict "chartVersion" $.Chart.Version "values" $.Values "mode" $mode "mysqldMemoryConfig" (include "rondb.mysqld.memoryConfig" $) | mustToJson | sha256sum }}
+{{ dict "chartVersion" $.Chart.Version "values" $.Values "mode" $mode "mysqldMemoryConfig" (include "rondb.mysqld.memoryConfig" $) "mysqldMallocArenaMax" (include "rondb.mysqld.mallocArenaMax" $) | mustToJson | sha256sum }}
 {{- end -}}
 
 # MaxDMLOperationsPerTransaction cannot exceed MaxNoOfConcurrentOperations

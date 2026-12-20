@@ -4,8 +4,8 @@
 
 # Tests for the memory settings of the MySQL servers (rondb.mysqld.memoryConfig):
 # mysql.config.tableOpenCache, tableOpenCacheInstances, tableDefinitionCache,
-# innodbBufferPoolSize and innodbLogBufferSize. Needs only helm and bash, no
-# cluster.
+# innodbBufferPoolSize and innodbLogBufferSize, and for mysql.config.mallocArenaMax
+# (MALLOC_ARENA_MAX). Needs only helm and bash, no cluster.
 #
 # The MySQL servers mount their my.cnf through a subPath, which never sees a
 # ConfigMap update, so a changed setting must change the pod templates of the
@@ -54,16 +54,22 @@ memory_hash() { # <rendered-file> <statefulset>
   doc "$1" StatefulSet "$2" | sed -n 's/.*mysqldMemoryConfigHash: *//p'
 }
 
+arena_max() { # <rendered-file> <statefulset>: the MALLOC_ARENA_MAX value, empty without one
+  doc "$1" StatefulSet "$2" | sed -n '/name: MALLOC_ARENA_MAX/{n;s/.*value: *"\{0,1\}\([0-9]*\)"\{0,1\}.*/\1/p}'
+}
+
 ALL=(--set meta.ddlMySQLd.enabled=true --set globalReplication.primary.enabled=true)
 REPLICA=(--set globalReplication.secondary.enabled=true --set globalReplication.secondary.replicateFrom.clusterNumber=2)
 NULLS=(--set mysql.config.tableOpenCache=null --set mysql.config.tableOpenCacheInstances=null
   --set mysql.config.tableDefinitionCache=null --set mysql.config.innodbBufferPoolSize=null
-  --set mysql.config.innodbLogBufferSize=null)
+  --set mysql.config.innodbLogBufferSize=null --set mysql.config.mallocArenaMax=null)
 render "$WORK_DIR/default.yaml" "${ALL[@]}"
 render "$WORK_DIR/null.yaml" "${ALL[@]}" "${NULLS[@]}"
 render "$WORK_DIR/cache.yaml" "${ALL[@]}" --set mysql.config.tableOpenCache=2000
 render "$WORK_DIR/replica.yaml" "${REPLICA[@]}"
 render "$WORK_DIR/replica_cache.yaml" "${REPLICA[@]}" --set mysql.config.tableOpenCache=2000
+render "$WORK_DIR/arenas0.yaml" "${ALL[@]}" --set mysql.config.mallocArenaMax=0
+render "$WORK_DIR/arenas2.yaml" "${ALL[@]}" --set mysql.config.mallocArenaMax=2
 
 echo "Defaults"
 assert "every my.cnf of the chart has the five settings" \
@@ -93,6 +99,22 @@ assert "leaves the pod template of the binlog servers as it is" \
   'diff <(doc "$WORK_DIR/default.yaml" StatefulSet mysqld-binlog-servers) <(doc "$WORK_DIR/cache.yaml" StatefulSet mysqld-binlog-servers) > /dev/null'
 assert "leaves the pod template of the replica appliers as it is" \
   'diff <(doc "$WORK_DIR/replica.yaml" StatefulSet mysqld-replica-appliers) <(doc "$WORK_DIR/replica_cache.yaml" StatefulSet mysqld-replica-appliers) > /dev/null'
+
+echo "MALLOC_ARENA_MAX"
+assert "is 8 on the serving and DDL MySQLds by default" \
+  '[ "$(arena_max "$WORK_DIR/default.yaml" mysqlds)" = 8 ] && [ "$(arena_max "$WORK_DIR/default.yaml" ddl-mysqld)" = 8 ]'
+assert "is not set on the binlog servers or replica appliers" \
+  '[ "$(doc "$WORK_DIR/default.yaml" StatefulSet mysqld-binlog-servers | grep -c MALLOC_ARENA_MAX)" = 0 ] &&
+   [ "$(doc "$WORK_DIR/replica.yaml" StatefulSet mysqld-replica-appliers | grep -c MALLOC_ARENA_MAX)" = 0 ]'
+assert "is left out when mallocArenaMax is 0" \
+  '[ "$(doc "$WORK_DIR/arenas0.yaml" StatefulSet mysqlds | grep -c MALLOC_ARENA_MAX)" = 0 ] &&
+   [ "$(doc "$WORK_DIR/arenas0.yaml" StatefulSet ddl-mysqld | grep -c MALLOC_ARENA_MAX)" = 0 ]'
+assert "follows mallocArenaMax on the serving and DDL MySQLds" \
+  '[ "$(arena_max "$WORK_DIR/arenas2.yaml" mysqlds)" = 2 ] && [ "$(arena_max "$WORK_DIR/arenas2.yaml" ddl-mysqld)" = 2 ]'
+assert "a changed value leaves the pod template of the binlog servers as it is" \
+  'diff <(doc "$WORK_DIR/default.yaml" StatefulSet mysqld-binlog-servers) <(doc "$WORK_DIR/arenas2.yaml" StatefulSet mysqld-binlog-servers) > /dev/null'
+assert "a negative value is refused" \
+  '! helm template t "$CHART" --set mysql.config.mallocArenaMax=-1 > /dev/null 2>&1'
 
 echo "Sizes mysqld does not parse"
 for size in 0.5G 64MB "" -1; do

@@ -1254,6 +1254,12 @@
                             "description": "InnoDB log buffer size (innodb_log_buffer_size), a whole number of bytes with an optional K, M or G suffix; 64M by default in MySQL.",
                             "default": "16M",
                             "pattern": "^[1-9][0-9]*[KMGkmg]?$"
+                        },
+                        "mallocArenaMax": {
+                            "type": "integer",
+                            "description": "Maximum number of glibc malloc arenas of the serving and DDL MySQL servers (MALLOC_ARENA_MAX). Without it glibc creates up to 8 arenas per CPU the process may run on, which a container CPU limit does not reduce, and keeps the memory freed in each arena. A MySQLd whose connection threads open many tables then grows towards resources.limits.memory.mysqldMiB without holding more live memory. Fewer arenas make threads that allocate at the same time wait for each other: with 48 sessions on a MySQLd limited to 2 CPUs, 8 arenas cost about 5% of its throughput and 4 arenas about 10%. 0 leaves glibc's default. Changing it restarts the serving and DDL MySQL servers. The binlog servers and replica appliers do not set it.",
+                            "default": 8,
+                            "minimum": 0
                         }
                     }
                 }

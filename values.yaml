@@ -244,6 +244,7 @@ mysql:
     disabledStorageEngines: ''
     innodbBufferPoolSize: 64M
     innodbLogBufferSize: 16M
+    mallocArenaMax: 8
     maxConnectErrors: '9223372036854775807'
     maxConnections: 512
     maxPreparedStmtCount: 65530

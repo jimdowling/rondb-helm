@@ -360,3 +360,13 @@ table-definition-cache     = {{ $c.tableDefinitionCache | default 2000 }}
 innodb-buffer-pool-size    = {{ $c.innodbBufferPoolSize | default "64M" }}
 innodb-log-buffer-size     = {{ $c.innodbLogBufferSize | default "16M" }}
 {{- end }}
+
+{{- /*
+MALLOC_ARENA_MAX of the serving and DDL MySQL servers; empty when mysql.config.mallocArenaMax is 0.
+hasKey rather than default: default would turn 0 into 8.
+*/}}
+{{- define "rondb.mysqld.mallocArenaMax" -}}
+{{- $n := 8 -}}
+{{- if hasKey .Values.mysql.config "mallocArenaMax" }}{{ $n = .Values.mysql.config.mallocArenaMax }}{{ end -}}
+{{- if gt (int $n) 0 }}{{ int $n }}{{ end -}}
+{{- end }}
