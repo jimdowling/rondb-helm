@@ -313,9 +313,10 @@
                             "mode": {
                                 "type": "string",
                                 "enum": [
-                                    "append"
+                                    "append",
+                                    "mirror"
                                 ],
-                                "description": "append: every change becomes one row of the target table, with the columns _op (I insert, U update, D delete, R read back), _gci, _seq, _capture_ts, _ingestion_ts and _batch_id added."
+                                "description": "append: every change becomes one row of the target table, with the columns _op (I insert, U update, D delete, R read back), _gci, _seq, _capture_ts, _ingestion_ts and _batch_id added. mirror: the target table has the columns of the source table and holds the rows RonDB holds; a change replaces or removes the row with its primary key, written as Iceberg equality deletes, which the reading engine has to support. A mirror table is not partitioned, and deletes and partition do not apply to it. The two modes need different target tables."
                             },
                             "deletes": {
                                 "type": "string",

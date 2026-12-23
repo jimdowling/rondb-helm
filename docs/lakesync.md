@@ -39,6 +39,22 @@ The chart does not install a catalog or an object store, and does not create the
 
 For AWS S3 and Glue without static keys, give the pods an IAM role through `lakesync.serviceAccountAnnotations` (for example `eks.amazonaws.com/role-arn`), leave `s3.credentialsSecretName` unset, and set `catalog.type: glue` with `catalog.warehouse` set to the AWS account id.
 
+## Modes
+
+A table is copied in `append` mode unless its entry says `mode: mirror`:
+
+```yaml
+lakesync:
+  tables:
+    - database: shop
+      table: orders          # append: every change is a row, with _op, _gci, ...
+    - database: shop
+      table: accounts
+      mode: mirror           # the Iceberg table holds the rows RonDB holds
+```
+
+A mirror table is written with Iceberg equality deletes, which the reading engine has to support (Spark, Trino, Flink and DuckDB do). It is not partitioned, and its primary key must not have a character column. The two modes need different target tables.
+
 ## What is deployed
 
 - A StatefulSet `lakesync` with `lakesync.replicas` pods (default 2), each with a volume of `lakesync.buffer.storageGiB` for its write-ahead log. On a multi-node cluster the pods are kept on different nodes.
