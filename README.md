@@ -114,6 +114,10 @@ See [Backups](docs/backups.md) for this.
 
 See [Global Replication](docs/global_replication.md) for this.
 
+## lakeSync: table changes to Apache Iceberg
+
+See [lakeSync](docs/lakesync.md) for this.
+
 ## Growing the disk data tablespace
 
 `rondbConfig.InitialTablespaceAdditionalDataFilesGiB` lists the sizes in GiB of

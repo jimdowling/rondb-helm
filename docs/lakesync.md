@@ -1,0 +1,69 @@
+# lakeSync
+
+lakeSync follows RonDB tables through the NDB event API and commits their changes in batches to Apache Iceberg tables: Parquet data files on S3 or an S3-compatible store, table metadata in an Iceberg REST catalog or AWS Glue. The lakeSync documentation describes the target tables, the guarantee and the metrics. This page covers the chart.
+
+It requires RonDB 26.10 or newer.
+
+## Enabling it
+
+```yaml
+lakesync:
+  enabled: true
+  catalog:
+    uri: http://polaris.catalog.svc:8181/api/catalog
+    warehouse: lake
+    auth: oauth2
+    scope: PRINCIPAL_ROLE:ALL
+    credentialsSecretName: lakesync-catalog   # keys client-id, client-secret
+  s3:
+    endpoint: http://minio.storage.svc:9000   # leave unset for AWS S3
+    region: us-east-1
+    pathStyleAccess: true
+    credentialsSecretName: lakesync-s3        # keys access-key, secret-key
+  tables:
+    - database: shop
+      table: orders
+    - database: shop
+      table: user_events
+      partition: hour
+```
+
+The chart does not install a catalog or an object store, and does not create the two Secrets.
+
+| `catalog.auth` | Keys of `catalog.credentialsSecretName` |
+|---|---|
+| `oauth2` | `client-id`, `client-secret` |
+| `bearer` | `token` |
+| `basic` | `username`, `password` |
+| `none`, `sigv4` | no Secret |
+
+For AWS S3 and Glue without static keys, give the pods an IAM role through `lakesync.serviceAccountAnnotations` (for example `eks.amazonaws.com/role-arn`), leave `s3.credentialsSecretName` unset, and set `catalog.type: glue` with `catalog.warehouse` set to the AWS account id.
+
+## What is deployed
+
+- A StatefulSet `lakesync` with `lakesync.replicas` pods (default 2), each with a volume of `lakesync.buffer.storageGiB` for its write-ahead log. On a multi-node cluster the pods are kept on different nodes.
+- A headless Service `headless-lakesync`, so that the pods have stable names.
+- A ServiceAccount `lakesync` with a Role that allows one Lease, through which the replicas agree on who commits.
+- A ConfigMap `lakesync-config` with the configuration file. A change to it restarts the pods one at a time.
+- A NetworkPolicy that lets only lakeSync pods, and the selectors in `networkPolicy.lakesync.ingressSelectors`, connect to the pods. List the metrics scraper there.
+- A PodDisruptionBudget when there is more than one replica.
+
+Each pod gets an API node slot in the cluster configuration, bound to its host name, after the RDRS slots. Enabling lakeSync, or changing `lakesync.replicas`, therefore changes the cluster configuration and restarts the management and data nodes once, in a rolling fashion. With lakeSync disabled the cluster configuration is the same as without this feature.
+
+## Rolling updates and readiness
+
+A lakeSync pod is ready when it holds every captured change that is not yet in the target tables. The StatefulSet replaces one pod at a time and waits for the new pod to be ready, so at every moment one pod holds everything.
+
+A restarted pod becomes ready when the watermark of every table has passed the point where the pod started capturing, normally within `lakesync.sync.maxIntervalSeconds` plus a few seconds. If the catalog or the object store is unreachable, nothing can be committed, the watermark stays, and the update waits.
+
+With `lakesync.replicas: 1` every restart of the pod leaves a range of changes that lakeSync reads back from RonDB. Deletes and overwritten versions in that range are lost.
+
+## Sizing
+
+- **Volume.** The log holds the changes of every followed table from the oldest uncommitted one on. Size `lakesync.buffer.storageGiB` for the longest outage of the catalog or the object store that must not lose changes.
+- **Memory.** A commit holds at most 65,536 rows or 32 MiB of row images per partition before it writes them out, plus the Parquet writer's buffers. `lakesync.buffer.eventBufferMaxBytes` bounds the NDB API's event buffer.
+- **Commit frequency.** `lakesync.sync.maxIntervalSeconds` is the delay a reader of the Iceberg table sees, and one snapshot per table per interval is what the catalog must keep. Expire snapshots with the catalog's or another engine's maintenance, keeping at least an hour of history.
+
+## Values
+
+See `lakesync` in [values.schema.json](../values.schema.json) for every setting and its default.
