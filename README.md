@@ -148,6 +148,35 @@ one of those can be refused too; the refusal lists each part. The
 [RonDB documentation](https://docs.rondb.com/rondb_helm/#growing-the-disk-data-tablespace)
 gives the procedure, the volume growth steps and the Argo CD settings.
 
+## RDRS login with a MySQL user
+
+By default RDRS authenticates requests with Hopsworks API keys. A cluster
+without Hopsworks can let RDRS log requests in as MySQL users instead:
+
+```yaml
+rdrs:
+  security:
+    mysqlAuth:
+      enabled: true
+      adminUsers: [ops]   # may use the TTL purge and slow-scan endpoints
+meta:
+  rdrs:
+    statefulSet:
+      endToEndTls:
+        enabled: true     # required: every request carries the password
+```
+
+A request then sends the name and password of a MySQL user as HTTP Basic
+credentials, and may read and write what that user's MySQL grants allow, down
+to single columns. RDRS asks the MySQL Service of the release, so create the
+users with `GRANT NDB_STORED_USER` to have them on every MySQL server. A role
+counts only if it is a default role of the user. A REVOKE, a locked account or
+a changed password is in force after at most `cacheHardTtlMs` (60 s).
+
+The mode replaces API keys in the RDRS pods: the feature store endpoints are
+refused. It needs an RDRS image that has `Security.MySQLAuth`; RonDB 26.10.3
+does not. The render fails without `endToEndTls.enabled`.
+
 ## RDRS probe port
 
 RDRS answers `/0.1.0/ping` and `/0.1.0/health` on two ports:
