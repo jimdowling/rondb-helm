@@ -44,12 +44,17 @@ reads YAML numbers as floats and would print 1000000 as 1e+06.
     "leaseName" $.Values.meta.lakesync.statefulSetName
     "namespace" $.Release.Namespace
 -}}
+{{- $rondb := dict
+    "connectString" (printf "%s:%d" (include "rondb.mgmdHostname" $) (int .Values.meta.mgmd.headlessClusterIp.port))
+    "eventBufferMaxBytes" (int64 $l.buffer.eventBufferMaxBytes)
+-}}
+{{- with $l.witnessTable -}}
+{{- $_ := set $rondb "witnessTable" . -}}
+{{- end -}}
 {{- $config := dict
     "logLevel" $l.logLevel
     "replicas" (dict "peers" $peers "leaderElection" $election)
-    "rondb" (dict
-        "connectString" (printf "%s:%d" (include "rondb.mgmdHostname" $) (int .Values.meta.mgmd.headlessClusterIp.port))
-        "eventBufferMaxBytes" (int64 $l.buffer.eventBufferMaxBytes))
+    "rondb" $rondb
     "buffer" (dict
         "dir" "/var/lib/lakesync"
         "segmentBytes" (int64 $l.buffer.segmentBytes)

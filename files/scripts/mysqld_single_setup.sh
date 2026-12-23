@@ -172,6 +172,22 @@ FLUSH PRIVILEGES;
 EOF
 {{- end }}
 
+{{- if and .Values.lakesync.enabled .Values.lakesync.witnessTable }}
+{{- $witness := splitList "." .Values.lakesync.witnessTable }}
+######################################
+### SETUP LAKESYNC RESTART WITNESS ###
+######################################
+
+# NOLOGGING: the row has to be lost when the whole cluster restarts.
+mysql <<EOF
+CREATE DATABASE IF NOT EXISTS \`{{ index $witness 0 }}\`;
+CREATE TABLE IF NOT EXISTS \`{{ index $witness 0 }}\`.\`{{ index $witness 1 }}\` (
+    id INT UNSIGNED NOT NULL PRIMARY KEY,
+    token BIGINT UNSIGNED NOT NULL
+) ENGINE=NDB COMMENT='NDB_TABLE=NOLOGGING=1';
+EOF
+{{- end }}
+
 #########################################
 ### SETUP GLOBAL REPLICATION SCHEMATA ###
 #########################################

@@ -148,6 +148,7 @@ lakesync:
     maxBatchRows: 1000000
     maxIntervalSeconds: 60
   tables: []
+  witnessTable: lakesync.restart_witness
   writer:
     compression: zstd
     maxRowGroupRows: 1048576

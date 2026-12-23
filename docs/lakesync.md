@@ -50,13 +50,29 @@ For AWS S3 and Glue without static keys, give the pods an IAM role through `lake
 
 Each pod gets an API node slot in the cluster configuration, bound to its host name, after the RDRS slots. Enabling lakeSync, or changing `lakesync.replicas`, therefore changes the cluster configuration and restarts the management and data nodes once, in a rolling fashion. With lakeSync disabled the cluster configuration is the same as without this feature.
 
+## The restart witness table
+
+lakeSync keeps one row in a table that RonDB does not log, `lakesync.restart_witness` by default (`lakesync.witnessTable`). The row survives data node restarts and is lost when the whole cluster restarts, which tells a restarted lakeSync pod whether the newest changes in its write-ahead log can still be trusted.
+
+A cluster installed with `lakesync.enabled: true` gets the table from the MySQL setup Job. When lakeSync is enabled on a cluster that is already running, create it first, on any MySQL server of the cluster:
+
+```sql
+CREATE DATABASE IF NOT EXISTS lakesync;
+CREATE TABLE IF NOT EXISTS lakesync.restart_witness (
+    id INT UNSIGNED NOT NULL PRIMARY KEY,
+    token BIGINT UNSIGNED NOT NULL
+) ENGINE=NDB COMMENT='NDB_TABLE=NOLOGGING=1';
+```
+
+Without the table lakeSync logs a warning and works, but every restarted pod reads the newest `lakesync.sync.durabilityLagGcis` checkpoints of its log back from RonDB unless another pod holds them.
+
 ## Rolling updates and readiness
 
 A lakeSync pod is ready when it holds every captured change that is not yet in the target tables. The StatefulSet replaces one pod at a time and waits for the new pod to be ready, so at every moment one pod holds everything.
 
 A restarted pod becomes ready when the watermark of every table has passed the point where the pod started capturing, normally within `lakesync.sync.maxIntervalSeconds` plus a few seconds. If the catalog or the object store is unreachable, nothing can be committed, the watermark stays, and the update waits.
 
-With `lakesync.replicas: 1` every restart of the pod leaves a range of changes that lakeSync reads back from RonDB. Deletes and overwritten versions in that range are lost.
+With `lakesync.replicas: 1` nothing captures while the pod restarts. lakeSync reads the rows written in that time back from RonDB; deletes and overwritten versions of that time are lost.
 
 ## Sizing
 

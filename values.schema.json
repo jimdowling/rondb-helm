@@ -36,6 +36,12 @@
                     "minimum": 1,
                     "maximum": 65535
                 },
+                "witnessTable": {
+                    "type": "string",
+                    "default": "lakesync.restart_witness",
+                    "description": "Table, as database.table, whose one row tells lakeSync whether RonDB restarted as a whole since a lakeSync pod last captured. RonDB does not log the table, so the row survives data node restarts and is lost in a cluster restart. With it, a restarted pod commits everything in its write-ahead log. Without it, the pod reads the newest sync.durabilityLagGcis checkpoints of its log back from RonDB, because a cluster restart could have rolled them back. The table is created when the cluster is installed with lakeSync enabled; docs/lakesync.md has the statements for a cluster that is already running. Empty for none.",
+                    "pattern": "^$|^[A-Za-z0-9_$]+\\.[A-Za-z0-9_$]+$"
+                },
                 "catalog": {
                     "type": "object",
                     "additionalProperties": false,
