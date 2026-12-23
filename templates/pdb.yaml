@@ -67,3 +67,22 @@ spec:
       rondbService: {{ include "rondb.labels.rondbService.mysqld" $ }}
 {{- end }}
 {{- end }}
+
+{{- if and $.Values.lakesync.enabled $.Values.podDisruptionBudget.lakesync.enabled }}
+{{- if gt ($.Values.lakesync.replicas | int) 1 }}
+{{- if ge ($.Values.podDisruptionBudget.lakesync.minAvailable | int) ($.Values.lakesync.replicas | int) }}
+{{- fail (printf "podDisruptionBudget.lakesync.minAvailable (%d) must be less than lakesync.replicas (%d), otherwise all drains will be blocked" ($.Values.podDisruptionBudget.lakesync.minAvailable | int) ($.Values.lakesync.replicas | int)) }}
+{{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lakesync-pdb
+  namespace: {{ .Release.Namespace }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.lakesync.minAvailable }}
+  selector:
+    matchLabels:
+      rondbService: {{ include "rondb.labels.rondbService.lakesync" $ }}
+{{- end }}
+{{- end }}

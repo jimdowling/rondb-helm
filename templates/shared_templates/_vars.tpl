@@ -128,6 +128,10 @@ mysqld-exporter
 rdrs
 {{- end -}}
 
+{{- define "rondb.labels.rondbService.lakesync" -}}
+lakesync
+{{- end -}}
+
 {{- define "rondb.labels.rondbService.benchmark" -}}
 benchmark
 {{- end -}}
@@ -152,6 +156,9 @@ restore-backup
 {{- end }}
 - {{ include "rondb.labels.rondbService.mysqld-exporter" $ }}
 - {{ include "rondb.labels.rondbService.rdrs" $ }}
+{{- if $.Values.lakesync.enabled }}
+- {{ include "rondb.labels.rondbService.lakesync" $ }}
+{{- end }}
 - {{ include "rondb.labels.rondbService.benchmark" $ }}
 - {{ include "rondb.labels.rondbService.create-backup" $ }}
 - {{ include "rondb.labels.rondbService.restore-backup" $ }}

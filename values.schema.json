@@ -1,6 +1,375 @@
 {
     "$schema": "https://json-schema.org/draft-07/schema#",
     "properties": {
+        "lakesync": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "lakeSync follows tables of this RonDB cluster through the NDB event API and commits their changes in batches to Apache Iceberg tables: data files on S3-compatible object storage, table metadata in an Iceberg REST catalog or AWS Glue. Each replica writes what it captures to a write-ahead log on its own volume before it is committed. No change is lost or written twice while at least one replica is running. If every replica is down while RonDB takes writes, the events of that time cannot be replayed; lakeSync then reads back the rows last written in that time and records the range in the commit. Requires RonDB 26.10 or newer.",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Deploy lakeSync. Enabling it adds API node slots to the cluster configuration, which rolls the management and data nodes once."
+                },
+                "replicas": {
+                    "type": "integer",
+                    "default": 2,
+                    "description": "Number of lakeSync pods. Each one captures every change; one of them commits. With 1, every restart of the pod leaves a range of changes that has to be read back from RonDB, in which deletes and overwritten versions are lost.",
+                    "minimum": 1,
+                    "maximum": 3
+                },
+                "logLevel": {
+                    "type": "string",
+                    "default": "info",
+                    "description": "Log verbosity.",
+                    "enum": [
+                        "debug",
+                        "info",
+                        "warn",
+                        "error"
+                    ]
+                },
+                "port": {
+                    "type": "integer",
+                    "default": 8080,
+                    "description": "Port of the pod's HTTP endpoint: /healthz, /readyz and Prometheus metrics at /metrics. Not published by a Service with a cluster IP.",
+                    "minimum": 1,
+                    "maximum": 65535
+                },
+                "catalog": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The Iceberg catalog that holds the target tables.",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "default": "rest",
+                            "description": "rest: any Iceberg REST catalog (Apache Polaris, Lakekeeper, Nessie and others). glue: the Iceberg REST endpoint of AWS Glue, with requests signed by the pod's AWS identity.",
+                            "enum": [
+                                "rest",
+                                "glue"
+                            ]
+                        },
+                        "uri": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Base URI of the REST catalog, for example http://polaris:8181/api/catalog. Optional for glue, where it defaults to the Glue endpoint of s3.region."
+                        },
+                        "warehouse": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Catalog (warehouse) name as the REST catalog knows it. For glue: the AWS account id."
+                        },
+                        "auth": {
+                            "type": "string",
+                            "default": "none",
+                            "description": "How lakeSync authenticates to the catalog. oauth2: client credentials from credentialsSecretName (keys client-id and client-secret). bearer: a fixed token (key token). basic: keys username and password. sigv4: AWS request signing; implied by type glue.",
+                            "enum": [
+                                "none",
+                                "oauth2",
+                                "bearer",
+                                "basic",
+                                "sigv4"
+                            ]
+                        },
+                        "credentialsSecretName": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Secret with the catalog credentials for the chosen auth, see auth. Not needed for none and sigv4."
+                        },
+                        "tokenUri": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Token endpoint for oauth2. Defaults to <uri>/v1/oauth/tokens."
+                        },
+                        "scope": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "OAuth2 scope to request, for example PRINCIPAL_ROLE:ALL for Apache Polaris."
+                        },
+                        "signingRegion": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "AWS region for sigv4. Defaults to s3.region."
+                        },
+                        "signingName": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "AWS service name for sigv4. Defaults to glue for type glue and to execute-api otherwise."
+                        },
+                        "properties": {
+                            "type": "object",
+                            "default": {},
+                            "additionalProperties": {
+                                "type": "string"
+                            },
+                            "description": "Further properties passed to the Iceberg REST client as they are, applied last."
+                        }
+                    }
+                },
+                "s3": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The object storage that holds the data files.",
+                    "properties": {
+                        "endpoint": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Endpoint of an S3-compatible store such as MinIO, for example http://minio:9000. Leave unset for AWS S3."
+                        },
+                        "region": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Region of the bucket."
+                        },
+                        "pathStyleAccess": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "Address buckets as <endpoint>/<bucket> instead of <bucket>.<endpoint>. MinIO needs true."
+                        },
+                        "credentialsSecretName": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Secret with keys access-key and secret-key. Leave unset to use the pod's AWS identity (see lakesync.serviceAccountAnnotations)."
+                        }
+                    }
+                },
+                "serviceAccountAnnotations": {
+                    "type": "object",
+                    "default": {},
+                    "description": "Annotations of lakeSync's own ServiceAccount, for example eks.amazonaws.com/role-arn to give the pods an IAM role for S3 and Glue."
+                },
+                "sync": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "When changes are committed. A commit is made when the interval has passed, or the rows or bytes received since the last commit reach their limit, and there is something to commit.",
+                    "properties": {
+                        "maxIntervalSeconds": {
+                            "type": "integer",
+                            "default": 60,
+                            "description": "Commit at least this often while there are changes.",
+                            "minimum": 1
+                        },
+                        "maxBatchRows": {
+                            "type": "integer",
+                            "default": 1000000,
+                            "description": "Commit when this many row changes have been received since the last commit.",
+                            "minimum": 1
+                        },
+                        "maxBatchBytes": {
+                            "type": "integer",
+                            "default": 536870912,
+                            "description": "Commit when this many bytes of row images have been received since the last commit.",
+                            "minimum": 1
+                        },
+                        "idleCheckpointSeconds": {
+                            "type": "integer",
+                            "default": 3600,
+                            "description": "A table without changes still gets an empty commit this often. It moves the table's watermark, so that the write-ahead log behind it can be deleted.",
+                            "minimum": 1
+                        },
+                        "durabilityLagGcis": {
+                            "type": "integer",
+                            "default": 3,
+                            "description": "Global checkpoints kept back from the newest complete one. RonDB can lose its last checkpoints in a cluster failure; this many are never committed early. A global checkpoint is two seconds by default.",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "commit": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Handling of commit requests.",
+                    "properties": {
+                        "orphanGraceSeconds": {
+                            "type": "integer",
+                            "default": 3600,
+                            "description": "How long the data files of a batch that lost its commit are kept before lakeSync deletes them. Keep it above the longest time a commit request can stay in flight.",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "writer": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The Parquet data files.",
+                    "properties": {
+                        "targetFileBytes": {
+                            "type": "integer",
+                            "default": 268435456,
+                            "description": "A data file is closed, and a new one started, once it reaches this size.",
+                            "minimum": 1048576
+                        },
+                        "compression": {
+                            "type": "string",
+                            "default": "zstd",
+                            "description": "Parquet compression codec.",
+                            "enum": [
+                                "zstd",
+                                "gzip",
+                                "uncompressed"
+                            ]
+                        },
+                        "maxRowGroupRows": {
+                            "type": "integer",
+                            "default": 1048576,
+                            "description": "Rows per Parquet row group.",
+                            "minimum": 1024
+                        }
+                    }
+                },
+                "buffer": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The write-ahead log of captured changes on each pod's own volume.",
+                    "properties": {
+                        "storageGiB": {
+                            "type": "integer",
+                            "default": 50,
+                            "description": "Size of each pod's volume. It must hold the changes of the longest time the catalog or the object store may be unreachable.",
+                            "minimum": 1
+                        },
+                        "storageClassName": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null,
+                            "description": "Storage class of the volume. Unset uses resources.requests.storage.classes.default, then the cluster default."
+                        },
+                        "segmentBytes": {
+                            "type": "integer",
+                            "default": 67108864,
+                            "description": "Size at which a log segment file is closed.",
+                            "minimum": 1048576
+                        },
+                        "fsyncIntervalMs": {
+                            "type": "integer",
+                            "default": 200,
+                            "description": "Captured changes are made durable on the volume at least this often.",
+                            "minimum": 0
+                        },
+                        "eventBufferMaxBytes": {
+                            "type": "integer",
+                            "default": 268435456,
+                            "description": "Limit of the NDB API's in-memory event buffer. If lakeSync cannot write to its volume fast enough to stay below it, events are dropped and the range is read back from RonDB.",
+                            "minimum": 16777216
+                        }
+                    }
+                },
+                "tables": {
+                    "type": "array",
+                    "default": [],
+                    "description": "The RonDB tables to follow. Whoever sets this list can copy any table of the cluster: the NDB API has no per-table privileges. System databases are refused.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "One followed table.",
+                        "properties": {
+                            "database": {
+                                "type": "string",
+                                "description": "RonDB database of the table."
+                            },
+                            "table": {
+                                "type": "string",
+                                "description": "RonDB table name. The table needs an explicit primary key."
+                            },
+                            "mode": {
+                                "type": "string",
+                                "enum": [
+                                    "append"
+                                ],
+                                "description": "append: every change becomes one row of the target table, with the columns _op (I insert, U update, D delete, R read back), _gci, _seq, _capture_ts, _ingestion_ts and _batch_id added."
+                            },
+                            "deletes": {
+                                "type": "string",
+                                "enum": [
+                                    "ignore",
+                                    "record"
+                                ],
+                                "description": "record: a delete becomes a row with _op = D holding the deleted row. ignore: deletes are dropped. Default: ignore for TTL and ring-buffer tables, where RonDB removes rows itself, record otherwise."
+                            },
+                            "partition": {
+                                "type": "string",
+                                "enum": [
+                                    "none",
+                                    "day",
+                                    "hour"
+                                ],
+                                "description": "Partitioning of the target table by _capture_ts, used when lakeSync creates it. Default day."
+                            },
+                            "onGap": {
+                                "type": "string",
+                                "enum": [
+                                    "resync",
+                                    "halt"
+                                ],
+                                "description": "What to do when changes were not captured. resync (default): read back the rows last written in that time and continue. halt: stop committing the table."
+                            },
+                            "excludeColumns": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "description": "Columns not to copy. BLOB, TEXT and JSON columns must be listed here."
+                            },
+                            "target": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "description": "The Iceberg table. Defaults to namespace [database] and the source table's name.",
+                                "properties": {
+                                    "namespace": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "description": "Namespace levels."
+                                    },
+                                    "table": {
+                                        "type": "string",
+                                        "description": "Table name."
+                                    }
+                                }
+                            }
+                        },
+                        "required": [
+                            "database",
+                            "table"
+                        ]
+                    }
+                }
+            }
+        },
         "mode": {
             "type": "string",
             "description": "Mode of operation for the Helmchart. 'install' will always treat the deployment as a new installation, 'upgrade' will always treat it as an upgrade. 'auto' will treat it as an install if no previous release is found, otherwise as an upgrade. This flag is unset by default. When specified, it takes precedence over the value defined in .Values.global._hopsworks.mode",
@@ -126,6 +495,12 @@
             "minimum": 10,
             "description": "Pod terminationGracePeriodSeconds per RonDB service type. The chart's daemons stop on SIGTERM, so this is a ceiling, not a wait: a pod is removed as soon as its processes have exited. The legacy integer form (charts up to 26.2.19) still validates (minimum 10) and keeps its meaning: it overrides the data nodes only, every other component keeps 30. Helm drops null keys before schema validation: a null whole key falls back to the defaults, a null component key is rejected (all six keys are required; partial values files still work because Helm merges in the chart defaults).",
             "properties": {
+                "lakesync": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "default": 120,
+                    "description": "lakeSync stops capturing on SIGTERM and then commits what it holds, which writes data files to object storage."
+                },
                 "ndbmtds": {
                     "type": "integer",
                     "description": "Data nodes run a managed stop on SIGTERM: deactivate through the MGMd, then node shutdown with handover. Large nodes additionally need roughly 2 minutes per TB of data node memory for the kernel to tear the process down, so raise this for nodes above 1TB. Stops of several data nodes serialize at the MGMd. When deleting the entire cluster the MGMd may already be gone; data nodes then retry the deactivate for up to 60s before stopping directly.",
@@ -198,6 +573,32 @@
         "networkPolicy": {
             "type": "object",
             "properties": {
+                "lakesync": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "default": true,
+                            "description": "Whether to limit ingress for MGMd pods"
+                        },
+                        "ingressSelectors": {
+                            "type": "array",
+                            "default": [],
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "namespaceSelector": {
+                                        "$ref": "#/$defs/selector"
+                                    },
+                                    "podSelector": {
+                                        "$ref": "#/$defs/selector"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "description": "Restricts connections to the lakeSync pods to other lakeSync pods and to the selectors listed here (for example a metrics scraper)."
+                },
                 "mgmds": {
                     "type": "object",
                     "properties": {
@@ -253,6 +654,19 @@
         "meta": {
             "type": "object",
             "properties": {
+                "lakesync": {
+                    "type": "object",
+                    "properties": {
+                        "statefulSetName": {
+                            "type": "string",
+                            "default": "lakesync"
+                        },
+                        "headlessClusterIpName": {
+                            "type": "string",
+                            "default": "headless-lakesync"
+                        }
+                    }
+                },
                 "mgmd": {
                     "type": "object",
                     "properties": {
@@ -923,6 +1337,27 @@
             "type": "object",
             "description": "Information for Docker images used in the cluster",
             "properties": {
+                "lakesync": {
+                    "type": "object",
+                    "properties": {
+                        "registry": {
+                            "type": "string",
+                            "default": "docker.hops.works"
+                        },
+                        "repository": {
+                            "type": "string",
+                            "default": "hopsworks"
+                        },
+                        "name": {
+                            "type": "string",
+                            "default": "lakesync"
+                        },
+                        "tag": {
+                            "type": "string",
+                            "default": "0.1.0"
+                        }
+                    }
+                },
                 "rondb": {
                     "type": "object",
                     "properties": {
@@ -1295,6 +1730,10 @@
                             "type": "object",
                             "description": "CPU resources per RonDB service type",
                             "properties": {
+                                "lakesync": {
+                                    "type": "number",
+                                    "default": 2
+                                },
                                 "mgmds": {
                                     "type": "number",
                                     "default": 0.2
@@ -1329,6 +1768,10 @@
                             "type": "object",
                             "description": "Memory resources per RonDB service type",
                             "properties": {
+                                "lakesyncMiB": {
+                                    "type": "integer",
+                                    "default": 4096
+                                },
                                 "ndbmtdsMiB": {
                                     "type": "integer",
                                     "description": "It is recommended to keep this above 5GiB, otherwise some memory parts will be configured manually.",
@@ -1364,6 +1807,10 @@
                             "type": "object",
                             "description": "CPU resources per RonDB service type",
                             "properties": {
+                                "lakesync": {
+                                    "type": "number",
+                                    "default": 1
+                                },
                                 "mgmds": {
                                     "type": "number",
                                     "default": 0.2
@@ -1390,6 +1837,10 @@
                             "type": "object",
                             "description": "Memory resources per RonDB service type",
                             "properties": {
+                                "lakesyncMiB": {
+                                    "type": "integer",
+                                    "default": 2048
+                                },
                                 "mysqldMiB": {
                                     "type": "integer",
                                     "description": "This can usually be kept at the default independent of the load",
@@ -2789,6 +3240,10 @@
             "type": "object",
             "description": "This ensures that Kubernetes schedules pods only onto nodes that match all the specified labels.",
             "properties": {
+                "lakesync": {
+                    "type": "object",
+                    "default": {}
+                },
                 "mysqld": {
                     "type": "object",
                     "default": {}
@@ -2815,6 +3270,20 @@
             "type": "object",
             "description": "PodDisruptionBudget configuration per service. Ensures pod availability during voluntary disruptions like node drains and EKS node group upgrades. For single-replica deployments (effective replicas == 1), the PDB is not created even if minAvailable is 1, to avoid blocking node drains. For multi-replica deployments (effective replicas > 1), template rendering will fail if minAvailable is greater than or equal to the effective replica count, because such a PDB would prevent voluntary disruptions. The effective replica count used in these checks is the configured minimum replica count for each service (for example, clusterSize.minNumMySQLServers / clusterSize.minNumRdrs), not any dynamically autoscaled replica count at runtime.",
             "properties": {
+                "lakesync": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "default": true
+                        },
+                        "minAvailable": {
+                            "type": "integer",
+                            "default": 1,
+                            "minimum": 1
+                        }
+                    }
+                },
                 "mysqld": {
                     "type": "object",
                     "properties": {
@@ -2863,6 +3332,10 @@
             "type": "object",
             "description": "These tolerations allow Kubernetes to schedule pods on nodes with matching taints, ensuring proper placement based on cluster policies.",
             "properties": {
+                "lakesync": {
+                    "type": "array",
+                    "default": []
+                },
                 "mysqld": {
                     "type": "array",
                     "default": []

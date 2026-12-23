@@ -1,0 +1,231 @@
+# Copyright (c) 2024-2026 Hopsworks AB. All rights reserved.
+
+{{- if .Values.lakesync.enabled }}
+{{- $lakesync := .Values.lakesync }}
+{{- $name := .Values.meta.lakesync.statefulSetName }}
+{{- $label := include "rondb.labels.rondbService.lakesync" $ }}
+{{- if not $lakesync.tables }}
+{{- fail "lakesync.enabled is true but lakesync.tables lists no table to follow" }}
+{{- end }}
+{{- if and (ne $lakesync.catalog.type "glue") (not $lakesync.catalog.uri) }}
+{{- fail "lakesync.catalog.uri is required unless lakesync.catalog.type is glue" }}
+{{- end }}
+{{- if and (has $lakesync.catalog.auth (list "oauth2" "bearer" "basic")) (not $lakesync.catalog.credentialsSecretName) }}
+{{- fail (printf "lakesync.catalog.auth %s needs lakesync.catalog.credentialsSecretName" $lakesync.catalog.auth) }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+{{- if $lakesync.serviceAccountAnnotations }}
+  annotations: {{ $lakesync.serviceAccountAnnotations | toYaml | nindent 4 }}
+{{- end }}
+---
+# The replicas agree on which of them commits through a Lease, and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["create"]
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  resourceNames: [{{ $name | quote }}]
+  verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ $name }}
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  namespace: {{ .Release.Namespace }}
+data:
+  config.json: |
+{{ include "rondb.lakesync.config" $ | indent 4 }}
+---
+# Gives each pod a stable DNS name: the cluster configuration binds lakeSync's
+# API node slots to these names, and the replicas reach each other by them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.meta.lakesync.headlessClusterIpName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  # A pod must be resolvable before it is ready: it connects to the data nodes
+  # and answers its peers while it is still catching up.
+  publishNotReadyAddresses: true
+  selector:
+    rondbService: {{ $label }}
+  ports:
+    - name: http
+      protocol: TCP
+      port: {{ $lakesync.port | int }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  serviceName: {{ .Values.meta.lakesync.headlessClusterIpName }}
+  replicas: {{ $lakesync.replicas | int }}
+  # All replicas start together. With OrderedReady the second pod would wait
+  # for the first to be ready, and a pod is not ready until its peers answer.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      rondbService: {{ $label }}
+  volumeClaimTemplates:
+    - metadata:
+        name: lakesync-buffer
+      spec:
+        accessModes: [ReadWriteOnce]
+{{- if $lakesync.buffer.storageClassName }}
+        storageClassName: {{ $lakesync.buffer.storageClassName | quote }}
+{{- else }}
+{{ include "rondb.storageClass.default" $ | indent 8 }}
+{{- end }}
+        resources:
+          requests:
+            storage: {{ $lakesync.buffer.storageGiB | int }}Gi
+  template:
+    metadata:
+      labels:
+        rondbService: {{ $label }}
+      annotations:
+        lakesyncConfigHash: {{ include "rondb.lakesync.config" $ | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /metrics
+        prometheus.io/port: {{ $lakesync.port | quote }}
+    spec:
+      serviceAccountName: {{ $name }}
+      terminationGracePeriodSeconds: {{ include "rondb.gracePeriod" (dict "v" $.Values "component" "lakesync") }}
+{{- include "rondb.imagePullSecrets" . | indent 6 }}
+{{- include "rondb.nodeSelector" (dict "nodeSelector" $.Values.nodeSelector.lakesync) | indent 6 }}
+{{- include "rondb.tolerations" (dict "tolerations" $.Values.tolerations.lakesync) | indent 6 }}
+{{- include "rondb.PodSecurityContext" $ | indent 6 }}
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+{{- include "rondb.affinity.preferred.ndbdAZs" $ | indent 10 }}
+        podAntiAffinity:
+{{- if $.Values.isMultiNodeCluster }}
+          # Two replicas on one node would be lost together, and with them the
+          # changes that only they hold.
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                rondbService: {{ $label }}
+            topologyKey: kubernetes.io/hostname
+{{- end }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  rondbService: {{ $label }}
+              topologyKey: topology.kubernetes.io/zone
+      initContainers:
+{{ include "rondb.container.waitManagement" $ | indent 6 }}
+{{ include "rondb.container.isDnsResolvable" $ | indent 6 }}
+      containers:
+      - name: lakesync
+        image: {{ include "image_address" (dict "image" .Values.images.lakesync) }}
+        imagePullPolicy: {{ $.Values.imagePullPolicy }}
+{{ include "rondb.ContainerSecurityContext" $ | indent 8 }}
+        args: ["--config", "/etc/lakesync/config.json"]
+        ports:
+          - name: http
+            containerPort: {{ $lakesync.port | int }}
+        resources:
+          limits:
+            cpu: {{ .Values.resources.limits.cpus.lakesync }}
+            memory: {{ .Values.resources.limits.memory.lakesyncMiB }}Mi
+          requests:
+            cpu: {{ .Values.resources.requests.cpus.lakesync }}
+            memory: {{ .Values.resources.requests.memory.lakesyncMiB }}Mi
+        # Ready means this pod holds every captured change that is not yet in
+        # the target tables, so that the other replicas may be replaced.
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 2
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+          failureThreshold: 6
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        env:
+          - name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+{{- if $lakesync.s3.credentialsSecretName }}
+          # With static keys there is no instance profile to look for.
+          - name: AWS_EC2_METADATA_DISABLED
+            value: "true"
+{{- end }}
+        volumeMounts:
+        - name: lakesync-buffer
+          mountPath: /var/lib/lakesync
+        - name: config
+          mountPath: /etc/lakesync/config.json
+          subPath: config.json
+          readOnly: true
+{{- if $lakesync.catalog.credentialsSecretName }}
+        - name: catalog-credentials
+          mountPath: /etc/lakesync/catalog
+          readOnly: true
+{{- end }}
+{{- if $lakesync.s3.credentialsSecretName }}
+        - name: s3-credentials
+          mountPath: /etc/lakesync/s3
+          readOnly: true
+{{- end }}
+      volumes:
+      - name: config
+        configMap:
+          name: {{ $name }}-config
+{{- if $lakesync.catalog.credentialsSecretName }}
+      - name: catalog-credentials
+        secret:
+          secretName: {{ $lakesync.catalog.credentialsSecretName }}
+{{- end }}
+{{- if $lakesync.s3.credentialsSecretName }}
+      - name: s3-credentials
+        secret:
+          secretName: {{ $lakesync.s3.credentialsSecretName }}
+{{- end }}
+{{- end }}

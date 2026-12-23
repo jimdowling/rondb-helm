@@ -85,6 +85,11 @@ images:
     registry: docker.io
     repository: ''
     tag: 3.12-slim
+  lakesync:
+    name: lakesync
+    registry: docker.hops.works
+    repository: hopsworks
+    tag: 0.1.0
   mysqldExporter:
     name: mysqld_exporter
     registry: docker.hops.works
@@ -106,6 +111,47 @@ images:
     repository: hopsworks
     tag: 22.10.13-0.7
 isMultiNodeCluster: true
+lakesync:
+  buffer:
+    eventBufferMaxBytes: 268435456
+    fsyncIntervalMs: 200
+    segmentBytes: 67108864
+    storageClassName: null
+    storageGiB: 50
+  catalog:
+    auth: none
+    credentialsSecretName: null
+    properties: {}
+    scope: null
+    signingName: null
+    signingRegion: null
+    tokenUri: null
+    type: rest
+    uri: null
+    warehouse: null
+  commit:
+    orphanGraceSeconds: 3600
+  enabled: false
+  logLevel: info
+  port: 8080
+  replicas: 2
+  s3:
+    credentialsSecretName: null
+    endpoint: null
+    pathStyleAccess: false
+    region: null
+  serviceAccountAnnotations: {}
+  sync:
+    durabilityLagGcis: 3
+    idleCheckpointSeconds: 3600
+    maxBatchBytes: 536870912
+    maxBatchRows: 1000000
+    maxIntervalSeconds: 60
+  tables: []
+  writer:
+    compression: zstd
+    maxRowGroupRows: 1048576
+    targetFileBytes: 268435456
 meta:
   binlogServers:
     externalLoadBalancers:
@@ -147,6 +193,9 @@ meta:
         secretName: ddl-mysqld-end-to-end-tls
         supplyOwnSecret: false
       name: ddl-mysqld
+  lakesync:
+    headlessClusterIpName: headless-lakesync
+    statefulSetName: lakesync
   mgmd:
     headlessClusterIp:
       annotations: {}
@@ -266,6 +315,9 @@ ndbmtdSettleWait:
   probeTimeoutSeconds: 5
   quietSeconds: 8
 networkPolicy:
+  lakesync:
+    enabled: true
+    ingressSelectors: []
   mgmds:
     enabled: true
     ingressSelectors: []
@@ -274,11 +326,15 @@ networkPolicy:
     ingressSelectors: []
 nodeSelector:
   backup: {}
+  lakesync: {}
   mgmd: {}
   mysqld: {}
   ndbmtd: {}
   rdrs: {}
 podDisruptionBudget:
+  lakesync:
+    enabled: true
+    minAvailable: 1
   mysqld:
     enabled: true
     minAvailable: 1
@@ -363,6 +419,7 @@ resources:
   limits:
     cpus:
       benchs: 2
+      lakesync: 2
       mgmds: 0.2
       mysqldExporters: 0.2
       mysqlds: 2
@@ -371,6 +428,7 @@ resources:
       restore: 1
     memory:
       benchsMiB: 500
+      lakesyncMiB: 4096
       mysqldExportersMiB: 100
       mysqldMiB: 1400
       ndbmtdsMiB: 5000
@@ -378,12 +436,14 @@ resources:
   requests:
     cpus:
       benchs: 1
+      lakesync: 1
       mgmds: 0.2
       mysqldExporters: 0.02
       mysqlds: 1
       rdrs: 1
     memory:
       benchsMiB: 100
+      lakesyncMiB: 2048
       mysqldExportersMiB: 50
       mysqldMiB: 650
       rdrsMiB: 2048
@@ -466,6 +526,7 @@ skipMgmdPreUpgradeRollout: false
 staticCpuManagerPolicy: false
 terminationGracePeriodSeconds:
   binlogServers: 30
+  lakesync: 120
   mgmds: 30
   mysqlds: 30
   ndbmtds: 300
@@ -482,6 +543,7 @@ tls:
   caSecretName: null
 tolerations:
   backup: []
+  lakesync: []
   mgmd: []
   mysqld: []
   ndbmtd: []

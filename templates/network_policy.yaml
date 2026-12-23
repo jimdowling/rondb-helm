@@ -66,3 +66,29 @@ spec:
 {{- $.Values.networkPolicy.mgmds.ingressSelectors | toYaml | nindent 4 }}
 {{- end }}
 {{- end }}
+{{- if and .Values.lakesync.enabled .Values.networkPolicy.lakesync.enabled }}
+---
+{{/*
+    lakeSync's port serves probes, metrics and what each replica holds of the
+    captured changes. Only its peers and the listed selectors may connect.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-lakesync-access
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      rondbService: {{ include "rondb.labels.rondbService.lakesync" $ }}
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          rondbService: {{ include "rondb.labels.rondbService.lakesync" $ }}
+{{- if $.Values.networkPolicy.lakesync.ingressSelectors }}
+{{- $.Values.networkPolicy.lakesync.ingressSelectors | toYaml | nindent 4 }}
+{{- end }}
+{{- end }}
