@@ -412,6 +412,14 @@ rdrs:
     apiKey:
       cacheRefreshIntervalMS: 180000
       preloadThreads: null
+    mysqlAuth:
+      adminUsers: []
+      cacheHardTtlMs: 60000
+      cacheSoftTtlMs: 30000
+      enabled: false
+      serverHost: ''
+      serverPort: 3306
+      serverTls: true
   ttlPurge:
     activeWindow: null
     enable: null

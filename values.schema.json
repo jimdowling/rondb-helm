@@ -2687,6 +2687,55 @@
                                     "maximum": 4294967295
                                 }
                             }
+                        },
+                        "mysqlAuth": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "description": "Authentication of REST requests with the name and password of a MySQL user, sent as HTTP Basic credentials, and authorization with that user's MySQL privileges (Security.MySQLAuth of rest_api.json). It replaces Hopsworks API keys: an RDRS pod runs in one mode or the other. The feature store endpoints are not available in this mode. Requires meta.rdrs.statefulSet.endToEndTls.enabled, since every request carries the password, and an RDRS image that has Security.MySQLAuth, which RonDB 26.10.3 does not.",
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "default": false,
+                                    "description": "Run the RDRS pods in MySQL authentication mode."
+                                },
+                                "serverHost": {
+                                    "type": "string",
+                                    "default": "",
+                                    "description": "Host of the MySQL server that checks credentials and privileges. Empty: the MySQL Service of this release. The users must exist there; NDB_STORED_USER gives every MySQL server of the cluster the same users."
+                                },
+                                "serverPort": {
+                                    "type": "integer",
+                                    "default": 3306,
+                                    "minimum": 1,
+                                    "maximum": 65535,
+                                    "description": "Port of that MySQL server."
+                                },
+                                "serverTls": {
+                                    "type": "boolean",
+                                    "default": true,
+                                    "description": "Require TLS on the connection from RDRS to the MySQL server."
+                                },
+                                "cacheSoftTtlMs": {
+                                    "type": "integer",
+                                    "default": 30000,
+                                    "minimum": 0,
+                                    "description": "A cached answer of the MySQL server is used without asking again for this long."
+                                },
+                                "cacheHardTtlMs": {
+                                    "type": "integer",
+                                    "default": 60000,
+                                    "minimum": 0,
+                                    "description": "While the MySQL server cannot be reached, a cached answer is used until it is this old. A REVOKE, a locked account or a changed password is in force after at most this long."
+                                },
+                                "adminUsers": {
+                                    "type": "array",
+                                    "default": [],
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "description": "MySQL users that may use the TTL purge and slow-scan endpoints. Empty: nobody."
+                                }
+                            }
                         }
                     }
                 },

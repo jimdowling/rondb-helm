@@ -193,13 +193,33 @@
 {{- end }}
             "RequireAndVerifyClientCert": false
         },
+{{- /* rdrs2 runs with exactly one authentication method. MySQLAuth is
+       rendered only when enabled: RDRS images that predate it reject the key. */}}
+{{- $mysqlAuth := $.Values.rdrs.security.mysqlAuth }}
+{{- if and $mysqlAuth.enabled (not $.Values.meta.rdrs.statefulSet.endToEndTls.enabled) }}
+{{- fail "rdrs.security.mysqlAuth.enabled needs meta.rdrs.statefulSet.endToEndTls.enabled: every request carries the password, and rdrs2 refuses to start in this mode without TLS" }}
+{{- end }}
+{{- if gt (int $mysqlAuth.cacheSoftTtlMs) (int $mysqlAuth.cacheHardTtlMs) }}
+{{- fail "rdrs.security.mysqlAuth.cacheSoftTtlMs cannot be greater than cacheHardTtlMs" }}
+{{- end }}
         "APIKey": {
-            "UseHopsworksAPIKeys": true,
+            "UseHopsworksAPIKeys": {{ not $mysqlAuth.enabled }},
             "CacheRefreshIntervalMS": {{ $.Values.rdrs.security.apiKey.cacheRefreshIntervalMS | int }}
 {{- with include "rondb.rdrs.configFields" (dict "values" $.Values.rdrs.security.apiKey "indent" 12 "keys" (list
       (list "preloadThreads" "PreloadThreads"))) }},
             {{ . }}
 {{- end }}
         }
+{{- if $mysqlAuth.enabled }},
+        "MySQLAuth": {
+            "Enable": true,
+            "ServerHost": {{ $mysqlAuth.serverHost | default (include "rondb.mysqldServiceHostname" $) | quote }},
+            "ServerPort": {{ $mysqlAuth.serverPort | int }},
+            "ServerTLS": {{ $mysqlAuth.serverTls }},
+            "CacheSoftTTLMS": {{ $mysqlAuth.cacheSoftTtlMs | int }},
+            "CacheHardTTLMS": {{ $mysqlAuth.cacheHardTtlMs | int }},
+            "AdminUsers": {{ join "," $mysqlAuth.adminUsers | quote }}
+        }
+{{- end }}
     }
 }
