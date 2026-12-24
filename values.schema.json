@@ -2252,6 +2252,24 @@
                     "maximum": 32000,
                     "example": 2000
                 },
+                "SendBufferMemory": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Send buffer of each connection between two nodes, in bytes (with optional binary SI suffix), as SendBufferMemory under [TCP DEFAULT]. RonDB's built-in default is 8M. A data node refuses writes with error 1218 while a connection it sends to holds more than 80% of this unsent. A data node reserves half of the sum over its connections, and the automatic memory configuration takes that from DataMemory. Only applied if explicitly set.",
+                    "default": null,
+                    "example": "32M"
+                },
+                "ThreadConfig": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Threads of each data node, in RonDB's ThreadConfig syntax. Setting it turns AutomaticThreadConfig off, so the threads no longer follow resources.limits.cpus.ndbmtds. Thread types left out get RonDB's ThreadConfig defaults (one main, ldm, rep and recv thread). Only applied if explicitly set.",
+                    "default": null,
+                    "example": "recv={count=6},send={count=2},main={count=0},rep={count=0},ldm={count=0},tc={count=0}"
+                },
                 "UseOnlyIPv4": {
                     "type": [
                         "boolean",

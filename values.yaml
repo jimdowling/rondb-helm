@@ -523,7 +523,9 @@ rondbConfig:
   ReplicationMemory: null
   ReservedConcurrentOperations: null
   SchemaMemory: null
+  SendBufferMemory: null
   SharedGlobalMemory: null
+  ThreadConfig: null
   TimeBetweenGlobalCheckpoints: null
   TotalMemoryConfig: null
   TransactionDeadlockDetectionTimeout: 1500
