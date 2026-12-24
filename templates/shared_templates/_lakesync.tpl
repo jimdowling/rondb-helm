@@ -66,6 +66,7 @@ reads YAML numbers as floats and would print 1000000 as 1e+06.
         "maxBatchRows" (int64 $l.sync.maxBatchRows)
         "maxBatchBytes" (int64 $l.sync.maxBatchBytes)
         "idleCheckpointSeconds" (int64 $l.sync.idleCheckpointSeconds)
+        "idleCheckpointLogBytes" (int64 $l.sync.idleCheckpointLogBytes)
         "durabilityLagGcis" (int64 $l.sync.durabilityLagGcis))
     "commit" (dict "orphanGraceSeconds" (int64 $l.commit.orphanGraceSeconds))
     "writer" (dict

@@ -204,6 +204,12 @@
                             "description": "A table without changes still gets an empty commit this often. It moves the table's watermark, so that the write-ahead log behind it can be deleted.",
                             "minimum": 1
                         },
+                        "idleCheckpointLogBytes": {
+                            "type": "integer",
+                            "default": 4294967296,
+                            "description": "A table without changes also gets an empty commit once the write-ahead log it keeps from being deleted, the changes of the other tables since its last commit, has grown to this size.",
+                            "minimum": 1
+                        },
                         "durabilityLagGcis": {
                             "type": "integer",
                             "default": 3,

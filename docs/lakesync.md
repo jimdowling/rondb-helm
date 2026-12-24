@@ -118,9 +118,10 @@ With `lakesync.replicas: 1` nothing captures while the pod restarts. lakeSync re
 
 ## Sizing
 
-- **Volume.** The log holds the changes of every followed table from the oldest uncommitted one on. Size `lakesync.buffer.storageGiB` for the longest outage of the catalog or the object store that must not lose changes.
+- **Volume.** The log holds the changes of every followed table from the oldest uncommitted one on. Size `lakesync.buffer.storageGiB` for the longest outage of the catalog or the object store that must not lose changes. A change takes its row image plus 19 bytes: with rows of 150 bytes and 147,000 changes a second the log grew by 28 MB a second while the catalog was away. A table without changes keeps the log of the other tables until its next empty commit, which comes after `lakesync.sync.idleCheckpointSeconds`, or sooner once that log has reached `lakesync.sync.idleCheckpointLogBytes`.
+- **CPU.** With rows of 150 bytes the committing replica used about 4 microseconds of CPU a change and the other replica 3: 0.9 and 0.7 cores at 213,000 changes a second. The measurements are in lakeSync's README under "Throughput".
 - **Memory.** A commit holds at most 65,536 rows or 32 MiB of row images per partition before it writes them out, plus the Parquet writer's buffers. `lakesync.buffer.eventBufferMaxBytes` bounds the NDB API's event buffer.
-- **Commit frequency.** `lakesync.sync.maxIntervalSeconds` is the delay a reader of the Iceberg table sees, and one snapshot per table per interval is what the catalog must keep. Expire snapshots with the catalog's or another engine's maintenance, keeping at least an hour of history.
+- **Commit frequency.** A reader of the Iceberg table sees a change after `lakesync.sync.maxIntervalSeconds`, plus `lakesync.sync.durabilityLagGcis` checkpoints of two seconds, plus the commit: 13 to 15 seconds at the median and 21 at most with an interval of 10 seconds. One snapshot per table per interval is what the catalog must keep. Expire snapshots with the catalog's or another engine's maintenance, keeping at least an hour of history.
 
 ## Values
 

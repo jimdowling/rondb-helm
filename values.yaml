@@ -143,6 +143,7 @@ lakesync:
   serviceAccountAnnotations: {}
   sync:
     durabilityLagGcis: 3
+    idleCheckpointLogBytes: 4294967296
     idleCheckpointSeconds: 3600
     maxBatchBytes: 536870912
     maxBatchRows: 1000000
