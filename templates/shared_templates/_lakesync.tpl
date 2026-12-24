@@ -32,6 +32,8 @@ reads YAML numbers as floats and would print 1000000 as 1e+06.
 {{- if $l.s3.credentialsSecretName -}}
 {{- $_ := set $s3 "accessKeyFile" "/etc/lakesync/s3/access-key" -}}
 {{- $_ := set $s3 "secretKeyFile" "/etc/lakesync/s3/secret-key" -}}
+{{- /* Read only if the Secret has the key: static keys come without a token. */ -}}
+{{- $_ := set $s3 "sessionTokenFile" "/etc/lakesync/s3/session-token" -}}
 {{- end -}}
 {{- $peers := list -}}
 {{- range $i := until (int $l.replicas) -}}

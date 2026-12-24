@@ -19,7 +19,7 @@ lakesync:
     endpoint: http://minio.storage.svc:9000   # leave unset for AWS S3
     region: us-east-1
     pathStyleAccess: true
-    credentialsSecretName: lakesync-s3        # keys access-key, secret-key
+    credentialsSecretName: lakesync-s3        # keys access-key, secret-key, optionally session-token
   tables:
     - database: shop
       table: orders
@@ -37,7 +37,33 @@ The chart does not install a catalog or an object store, and does not create the
 | `basic` | `username`, `password` |
 | `none`, `sigv4` | no Secret |
 
-For AWS S3 and Glue without static keys, give the pods an IAM role through `lakesync.serviceAccountAnnotations` (for example `eks.amazonaws.com/role-arn`), leave `s3.credentialsSecretName` unset, and set `catalog.type: glue` with `catalog.warehouse` set to the AWS account id.
+## AWS S3 and Glue
+
+```yaml
+lakesync:
+  catalog:
+    type: glue
+    warehouse: "123456789012"                 # the AWS account id
+  s3:
+    region: eu-north-1
+    credentialsSecretName: lakesync-aws       # or an IAM role, see below
+  tables:
+    - database: shop
+      table: orders
+      target:
+        namespace: [lake_shop]                # the Glue database
+```
+
+`catalog.uri` is not needed: lakeSync uses the Iceberg REST endpoint of Glue in `s3.region` and signs its requests.
+
+The Glue database must exist and have a location (`LocationUri`). lakeSync creates a table at `<location>/<table>` and does not create databases in Glue. Without `target.namespace` the Glue database has the name of the RonDB database.
+
+Credentials, one of:
+
+- An IAM role for the pods through `lakesync.serviceAccountAnnotations` (for example `eks.amazonaws.com/role-arn`), with `s3.credentialsSecretName` unset.
+- Keys in `s3.credentialsSecretName`. They reach the bucket and sign the requests to Glue. With temporary keys the Secret also has `session-token`. lakeSync reads the Secret when it starts, so restart the pods after replacing it.
+
+The identity needs `glue:GetCatalog`, `glue:GetDatabase`, `glue:GetTable`, `glue:CreateTable` and `glue:UpdateTable` on the catalog, the database and its tables, and read, write, list and delete on the bucket prefix of the database's location.
 
 ## Modes
 

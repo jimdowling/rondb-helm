@@ -166,7 +166,7 @@
                                 "null"
                             ],
                             "default": null,
-                            "description": "Secret with keys access-key and secret-key. Leave unset to use the pod's AWS identity (see lakesync.serviceAccountAnnotations)."
+                            "description": "Secret with keys access-key and secret-key, and session-token if the keys are temporary. With AWS S3 (no endpoint) the same keys sign the requests to a catalog that takes signed requests, such as Glue. lakeSync reads the Secret at start. Leave unset to use the pod's AWS identity (see lakesync.serviceAccountAnnotations)."
                         }
                     }
                 },
