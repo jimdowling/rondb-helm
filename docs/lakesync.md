@@ -85,7 +85,8 @@ A mirror table is written with Iceberg equality deletes, which the reading engin
 
 - A StatefulSet `lakesync` with `lakesync.replicas` pods (default 2), each with a volume of `lakesync.buffer.storageGiB` for its write-ahead log. On a multi-node cluster the pods are kept on different nodes.
 - A headless Service `headless-lakesync`, so that the pods have stable names.
-- A ServiceAccount `lakesync` with a Role that allows one Lease, through which the replicas agree on who commits.
+- A ServiceAccount `lakesync`.
+- With more than one replica, a Lease `lakesync`, through which the replicas agree on who commits, and a Role that allows reading and updating that Lease and nothing else.
 - A ConfigMap `lakesync-config` with the configuration file. A change to it restarts the pods one at a time.
 - A NetworkPolicy that lets only lakeSync pods, and the selectors in `networkPolicy.lakesync.ingressSelectors`, connect to the pods. List the metrics scraper there.
 - A PodDisruptionBudget when there is more than one replica.
@@ -114,6 +115,11 @@ A lakeSync pod is ready when it holds every captured change that is not yet in t
 
 A restarted pod becomes ready when the watermark of every table has passed the point where the pod started capturing, normally within `lakesync.sync.maxIntervalSeconds` plus a few seconds. If the catalog or the object store is unreachable, nothing can be committed, the watermark stays, and the update waits.
 
+Two changes need more than a rolling update:
+
+- **Fewer replicas.** The pod that goes away may hold changes that no other pod captured. Before lowering `lakesync.replicas`, wait until the remaining pods are ready and `lakesync_watermark_gci` of every table has passed the `lakesync_last_captured_gci` that the departing pod had when the others became ready. Otherwise the remaining pods take what only it held as a gap.
+- **Another `lakesync.port`.** Pods with the old port cannot reach pods with the new one, so the first restarted pod does not become ready and the update stops. Scale the StatefulSet to 0, upgrade, and let the upgrade start the pods together. The changes made in between are read back as after any stop of every pod.
+
 With `lakesync.replicas: 1` nothing captures while the pod restarts. lakeSync reads the rows written in that time back from RonDB; deletes and overwritten versions of that time are lost.
 
 ## Sizing
@@ -122,6 +128,7 @@ With `lakesync.replicas: 1` nothing captures while the pod restarts. lakeSync re
 - **CPU.** With rows of 150 bytes the committing replica used about 4 microseconds of CPU a change and the other replica 3: 1.1 and 0.8 cores at 349,000 changes a second. The measurements are in lakeSync's README under "Throughput".
 - **Data nodes.** A data node sends every change of a followed table to each replica, with the row as it was and as it is. In the measurements this took 5 to 10 percent of the throughput of single-row transactions and up to a quarter of that of 100-row transactions. While more than `OverloadLimit` bytes wait to be sent to a replica, by default 80 percent of the connection's `SendBufferMemory` of 8 MB, RonDB refuses writes with the temporary error 1218, and `LQHKEY_OVERLOAD_SUBSCRIBER` in `ndbinfo.counters` counts them. It happened from 295,000 changes a second on with two data nodes of 8 CPUs. `rondbConfig.SendBufferMemory` sets the buffer of every connection: with `32M` the first refused write came at 330,000 changes a second, and each data node had 734 MB less `DataMemory` (of 6,000 MiB). A second send thread, set with `rondbConfig.ThreadConfig`, lowered the rate by 5 to 10 percent and brought the refusals back earlier; the busiest thread of a data node at these rates is its main thread.
 - **Memory.** A commit holds at most 65,536 rows or 32 MiB of row images per partition before it writes them out, plus the Parquet writer's buffers. `lakesync.buffer.eventBufferMaxBytes` bounds the NDB API's event buffer.
+- **Memory of mirror tables.** A commit of a mirror table holds the last image of every key that changed since the last commit. A commit is cut at a checkpoint boundary once these images exceed 256 MiB, so the bound is 256 MiB plus the changes of one checkpoint. A read of the whole table after a gap or on the first load holds the changes captured while it reads, and is not bounded: size `resources.limits.memory.lakesyncMiB` for the changes of the largest mirror table during such a read, with the committing pod working on one table at a time.
 - **Commit frequency.** A reader of the Iceberg table sees a change after `lakesync.sync.maxIntervalSeconds`, plus `lakesync.sync.durabilityLagGcis` checkpoints of two seconds, plus the commit: 12 to 15 seconds at the median and 24 at most with an interval of 10 seconds. One snapshot per table per interval is what the catalog must keep. Expire snapshots with the catalog's or another engine's maintenance, keeping at least an hour of history.
 
 ## Values

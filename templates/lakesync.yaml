@@ -21,17 +21,22 @@ metadata:
 {{- if $lakesync.serviceAccountAnnotations }}
   annotations: {{ $lakesync.serviceAccountAnnotations | toYaml | nindent 4 }}
 {{- end }}
+{{- if gt (int $lakesync.replicas) 1 }}
 ---
-# The replicas agree on which of them commits through a Lease, and nothing else.
+# The replicas agree on which of them commits through this Lease. They write its
+# spec, so it has none here: an upgrade must not reset the holder.
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
 rules:
-- apiGroups: ["coordination.k8s.io"]
-  resources: ["leases"]
-  verbs: ["create"]
 - apiGroups: ["coordination.k8s.io"]
   resources: ["leases"]
   resourceNames: [{{ $name | quote }}]
@@ -50,6 +55,7 @@ roleRef:
   kind: Role
   name: {{ $name }}
   apiGroup: rbac.authorization.k8s.io
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
