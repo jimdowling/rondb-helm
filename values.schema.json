@@ -214,7 +214,8 @@
                             "type": "integer",
                             "default": 3,
                             "description": "Global checkpoints kept back from the newest complete one. RonDB can lose its last checkpoints in a cluster failure; this many are never committed early. A global checkpoint is two seconds by default.",
-                            "minimum": 0
+                            "minimum": 0,
+                            "maximum": 1000
                         }
                     }
                 },
@@ -282,8 +283,9 @@
                         "segmentBytes": {
                             "type": "integer",
                             "default": 67108864,
-                            "description": "Size at which a log segment file is closed.",
-                            "minimum": 1048576
+                            "description": "Size at which a log segment file is closed. A segment is read into memory whole.",
+                            "minimum": 1048576,
+                            "maximum": 1073741824
                         },
                         "fsyncIntervalMs": {
                             "type": "integer",

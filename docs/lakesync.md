@@ -117,11 +117,13 @@ A lakeSync pod is ready when it holds every captured change that is not yet in t
 
 A restarted pod becomes ready when the watermark of every table has passed the point where the pod started capturing, normally within `lakesync.sync.maxIntervalSeconds` plus a few seconds. If the catalog or the object store is unreachable, nothing can be committed, the watermark stays, and the update waits.
 
-A pod answers its probes only after it has read its whole log and found a data node. `timeoutsMinutes.lakesyncStartupProbe` (5) is how long that may take before Kubernetes restarts the container: raise it for a large volume, since a restart reads the log from its beginning again.
+A pod answers `/healthz` as soon as it runs, and `/readyz` once it has read its whole log, found a data node and holds what is not committed yet. An image from before that answered no probe until the log was read: for such an image `timeoutsMinutes.lakesyncStartupProbe` (5) is how long that may take before Kubernetes restarts the container, and a large volume needs more.
 
 `lakesync.buffer.storageGiB` sizes the volumes when they are made. An upgrade keeps the size they have; to grow them, expand the PersistentVolumeClaims, if the storage class allows it.
 
-Secrets are read when a pod starts. After a catalog token, a client secret or S3 keys were rotated, restart the pods (`kubectl rollout restart statefulset/lakesync`).
+Secrets are read when a pod starts, and again when the catalog rejects the login. After a catalog token, a client secret or S3 keys were rotated, restart the pods (`kubectl rollout restart statefulset/lakesync`) unless the old ones stop working at that moment: S3 keys are not read again by themselves.
+
+Alert on `lakesync_table_failing` and `lakesync_table_stopped`, which are 1 for a table that does not commit. Such a table keeps the log from being deleted. When less than a tenth of the volume is free the oldest part of the log is deleted, which `lakesync_log_dropped_bytes_total` counts, and the table reads that range back from RonDB or stops, as its `onGap` says.
 
 Three changes need more than a rolling update:
 
