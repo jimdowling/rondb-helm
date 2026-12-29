@@ -1,9 +1,20 @@
 # Copyright (c) 2024-2026 Hopsworks AB. All rights reserved.
 
-{{- if .Values.lakesync.enabled }}
+{{- if include "rondb.lakesync.enabled" $ }}
 {{- $lakesync := .Values.lakesync }}
 {{- $name := .Values.meta.lakesync.statefulSetName }}
 {{- $label := include "rondb.labels.rondbService.lakesync" $ }}
+{{- /* Absent with "helm upgrade --reuse-values" from a chart without it. */}}
+{{- $startupMinutes := 5 }}
+{{- if hasKey .Values.timeoutsMinutes "lakesyncStartupProbe" }}
+{{- $startupMinutes = int .Values.timeoutsMinutes.lakesyncStartupProbe }}
+{{- end }}
+{{- /* A StatefulSet's volume claims cannot change: an upgrade keeps their size, as the data nodes' does. */}}
+{{- $bufferSize := printf "%dGi" (int $lakesync.buffer.storageGiB) }}
+{{- $deployed := lookup "apps/v1" "StatefulSet" $.Release.Namespace $name }}
+{{- if $deployed }}
+{{- $bufferSize = (index $deployed.spec.volumeClaimTemplates 0).spec.resources.requests.storage }}
+{{- end }}
 {{- if not $lakesync.tables }}
 {{- fail "lakesync.enabled is true but lakesync.tables lists no table to follow" }}
 {{- end }}
@@ -112,7 +123,7 @@ spec:
 {{- end }}
         resources:
           requests:
-            storage: {{ $lakesync.buffer.storageGiB | int }}Gi
+            storage: {{ $bufferSize }}
   template:
     metadata:
       labels:
@@ -188,7 +199,7 @@ spec:
             path: /healthz
             port: http
           periodSeconds: 5
-          failureThreshold: 60
+          failureThreshold: {{ mul $startupMinutes 12 }}
         env:
           - name: POD_NAME
             valueFrom:

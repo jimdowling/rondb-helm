@@ -156,7 +156,7 @@ restore-backup
 {{- end }}
 - {{ include "rondb.labels.rondbService.mysqld-exporter" $ }}
 - {{ include "rondb.labels.rondbService.rdrs" $ }}
-{{- if $.Values.lakesync.enabled }}
+{{- if include "rondb.lakesync.enabled" $ }}
 - {{ include "rondb.labels.rondbService.lakesync" $ }}
 {{- end }}
 - {{ include "rondb.labels.rondbService.benchmark" $ }}

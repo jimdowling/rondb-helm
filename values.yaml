@@ -418,6 +418,7 @@ rdrs:
       cacheHardTtlMs: 60000
       cacheSoftTtlMs: 30000
       enabled: false
+      serverCaCertFile: ''
       serverHost: ''
       serverPort: 3306
       serverTls: true
@@ -545,6 +546,7 @@ terminationGracePeriodSeconds:
   rdrs: 30
   replicaAppliers: 30
 timeoutsMinutes:
+  lakesyncStartupProbe: 5
   mysqldStartupProbe: 20
   ndbmtdStartupProbe: 240
   restoreNativeBackup: 120

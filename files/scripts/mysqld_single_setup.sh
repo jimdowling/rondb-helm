@@ -172,7 +172,7 @@ FLUSH PRIVILEGES;
 EOF
 {{- end }}
 
-{{- if and .Values.lakesync.enabled .Values.lakesync.witnessTable }}
+{{- if and (include "rondb.lakesync.enabled" $) (.Values.lakesync | default dict).witnessTable }}
 {{- $witness := splitList "." .Values.lakesync.witnessTable }}
 ######################################
 ### SETUP LAKESYNC RESTART WITNESS ###

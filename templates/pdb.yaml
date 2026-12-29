@@ -68,7 +68,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if and $.Values.lakesync.enabled $.Values.podDisruptionBudget.lakesync.enabled }}
+{{- if and (include "rondb.lakesync.enabled" $) ($.Values.podDisruptionBudget.lakesync | default dict).enabled }}
 {{- if gt ($.Values.lakesync.replicas | int) 1 }}
 {{- if ge ($.Values.podDisruptionBudget.lakesync.minAvailable | int) ($.Values.lakesync.replicas | int) }}
 {{- fail (printf "podDisruptionBudget.lakesync.minAvailable (%d) must be less than lakesync.replicas (%d), otherwise all drains will be blocked" ($.Values.podDisruptionBudget.lakesync.minAvailable | int) ($.Values.lakesync.replicas | int)) }}

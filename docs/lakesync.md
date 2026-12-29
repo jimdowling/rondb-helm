@@ -86,12 +86,14 @@ A mirror table is written with Iceberg equality deletes, which the reading engin
 - A StatefulSet `lakesync` with `lakesync.replicas` pods (default 2), each with a volume of `lakesync.buffer.storageGiB` for its write-ahead log. On a multi-node cluster the pods are kept on different nodes.
 - A headless Service `headless-lakesync`, so that the pods have stable names.
 - A ServiceAccount `lakesync`.
-- With more than one replica, a Lease `lakesync`, through which the replicas agree on who commits, and a Role that allows reading and updating that Lease and nothing else.
+- With more than one replica, a Lease `lakesync`, through which the replicas agree on who commits, and a Role that allows reading and updating that Lease and nothing else. The pods cannot create it: if the Lease is deleted, no replica commits until `helm upgrade` has made it again.
 - A ConfigMap `lakesync-config` with the configuration file. A change to it restarts the pods one at a time.
 - A NetworkPolicy that lets only lakeSync pods, and the selectors in `networkPolicy.lakesync.ingressSelectors`, connect to the pods. List the metrics scraper there.
 - A PodDisruptionBudget when there is more than one replica.
 
-Each pod gets an API node slot in the cluster configuration, bound to its host name, after the RDRS slots. Enabling lakeSync, or changing `lakesync.replicas`, therefore changes the cluster configuration and restarts the management and data nodes once, in a rolling fashion. With lakeSync disabled the cluster configuration is the same as without this feature.
+Each pod gets an API node slot in the cluster configuration, bound to its host name, after the RDRS slots. Enabling lakeSync, or changing `lakesync.replicas`, therefore changes the cluster configuration and restarts every pod that reads it once, in a rolling fashion: management and data nodes, MySQL servers, RDRS, binlog servers and replica appliers. With RDRS login as MySQL users and a single MySQL server, logins fail while that server restarts, once the cached answers are `cacheHardTtlMs` old. With lakeSync disabled the cluster configuration is the same as without this feature.
+
+`helm uninstall` leaves the volume claims of the lakeSync pods, with their logs. Delete them before lakeSync is installed again on a cluster that was set up anew.
 
 ## The restart witness table
 
@@ -115,8 +117,15 @@ A lakeSync pod is ready when it holds every captured change that is not yet in t
 
 A restarted pod becomes ready when the watermark of every table has passed the point where the pod started capturing, normally within `lakesync.sync.maxIntervalSeconds` plus a few seconds. If the catalog or the object store is unreachable, nothing can be committed, the watermark stays, and the update waits.
 
-Two changes need more than a rolling update:
+A pod answers its probes only after it has read its whole log and found a data node. `timeoutsMinutes.lakesyncStartupProbe` (5) is how long that may take before Kubernetes restarts the container: raise it for a large volume, since a restart reads the log from its beginning again.
 
+`lakesync.buffer.storageGiB` sizes the volumes when they are made. An upgrade keeps the size they have; to grow them, expand the PersistentVolumeClaims, if the storage class allows it.
+
+Secrets are read when a pod starts. After a catalog token, a client secret or S3 keys were rotated, restart the pods (`kubectl rollout restart statefulset/lakesync`).
+
+Three changes need more than a rolling update:
+
+- **An image with another log format.** A lakeSync version says in its release notes when it cannot read the log of the one before. The first restarted pod then stops with an error on its kept volume, and the update stops there. Stop all pods, delete their volume claims and upgrade: what was not committed, and what changes in between, is read back as after any stop of every pod.
 - **Fewer replicas.** The pod that goes away may hold changes that no other pod captured. Before lowering `lakesync.replicas`, wait until the remaining pods are ready and `lakesync_watermark_gci` of every table has passed the `lakesync_last_captured_gci` that the departing pod had when the others became ready. Otherwise the remaining pods take what only it held as a gap.
 - **Another `lakesync.port`.** Pods with the old port cannot reach pods with the new one, so the first restarted pod does not become ready and the update stops. Scale the StatefulSet to 0, upgrade, and let the upgrade start the pods together. The changes made in between are read back as after any stop of every pod.
 

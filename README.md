@@ -173,6 +173,19 @@ users with `GRANT NDB_STORED_USER` to have them on every MySQL server. A role
 counts only if it is a default role of the user. A REVOKE, a locked account or
 a changed password is in force after at most `cacheHardTtlMs` (60 s).
 
+RDRS sends each password to the MySQL server over TLS. It verifies that
+server only with `rdrs.security.mysqlAuth.serverCaCertFile`, a path in the RDRS
+pod; without it, whatever answers at the MySQL Service receives the passwords.
+With end-to-end TLS on the MySQL servers too and one issuer for both
+certificates, the CA is in the RDRS pod under `/etc/tls/`:
+
+```yaml
+rdrs:
+  security:
+    mysqlAuth:
+      serverCaCertFile: /etc/tls/ca.crt
+```
+
 The mode replaces API keys in the RDRS pods: the feature store endpoints are
 refused. It needs an RDRS image that has `Security.MySQLAuth`; RonDB 26.10.3
 does not. The render fails without `endToEndTls.enabled`.

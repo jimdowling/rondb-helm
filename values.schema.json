@@ -33,7 +33,7 @@
                     "type": "integer",
                     "default": 8080,
                     "description": "Port of the pod's HTTP endpoint: /healthz, /readyz and Prometheus metrics at /metrics. Not published by a Service with a cluster IP.",
-                    "minimum": 1,
+                    "minimum": 1024,
                     "maximum": 65535
                 },
                 "witnessTable": {
@@ -510,9 +510,9 @@
             "properties": {
                 "lakesync": {
                     "type": "integer",
-                    "minimum": 10,
+                    "minimum": 100,
                     "default": 120,
-                    "description": "lakeSync stops capturing on SIGTERM and then commits what it holds, which writes data files to object storage."
+                    "description": "lakeSync stops capturing on SIGTERM and then commits what it holds, which writes data files to object storage and takes up to 90 seconds."
                 },
                 "ndbmtds": {
                     "type": "integer",
@@ -2740,6 +2740,11 @@
                                     "default": true,
                                     "description": "Require TLS on the connection from RDRS to the MySQL server."
                                 },
+                                "serverCaCertFile": {
+                                    "type": "string",
+                                    "default": "",
+                                    "description": "Path in the RDRS pod of the CA certificate to verify the MySQL server's certificate with. Empty: the connection is encrypted and the MySQL server is not verified, so whatever answers at serverHost receives the passwords. With end-to-end TLS on the MySQL servers and on RDRS from one issuer, the CA is in the RDRS pod at /etc/tls/<meta.rdrs.statefulSet.endToEndTls.filenames.ca>."
+                                },
                                 "cacheSoftTtlMs": {
                                     "type": "integer",
                                     "default": 30000,
@@ -3058,6 +3063,12 @@
                     "type": "integer",
                     "description": "Maximum time a MySQLd pod (mysqld, ddl mysqld, binlog server, replica applier) is given to start up before Kubernetes restarts its container.",
                     "default": 20,
+                    "minimum": 1
+                },
+                "lakesyncStartupProbe": {
+                    "type": "integer",
+                    "description": "Maximum time a lakeSync pod is given to start up before Kubernetes restarts its container. A start reads the whole local log and waits for a data node before the pod answers: raise it for a large lakesync.buffer.storageGiB or a slow volume.",
+                    "default": 5,
                     "minimum": 1
                 },
                 "tablespaceDataFiles": {

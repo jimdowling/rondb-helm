@@ -195,7 +195,7 @@
         },
 {{- /* rdrs2 runs with exactly one authentication method. MySQLAuth is
        rendered only when enabled: RDRS images that predate it reject the key. */}}
-{{- $mysqlAuth := $.Values.rdrs.security.mysqlAuth }}
+{{- $mysqlAuth := ($.Values.rdrs.security | default dict).mysqlAuth | default dict }}
 {{- if and $mysqlAuth.enabled (not $.Values.meta.rdrs.statefulSet.endToEndTls.enabled) }}
 {{- fail "rdrs.security.mysqlAuth.enabled needs meta.rdrs.statefulSet.endToEndTls.enabled: every request carries the password, and rdrs2 refuses to start in this mode without TLS" }}
 {{- end }}
@@ -216,6 +216,9 @@
             "ServerHost": {{ $mysqlAuth.serverHost | default (include "rondb.mysqldServiceHostname" $) | quote }},
             "ServerPort": {{ $mysqlAuth.serverPort | int }},
             "ServerTLS": {{ $mysqlAuth.serverTls }},
+{{- if $mysqlAuth.serverCaCertFile }}
+            "ServerCACertFile": {{ $mysqlAuth.serverCaCertFile | quote }},
+{{- end }}
             "CacheSoftTTLMS": {{ $mysqlAuth.cacheSoftTtlMs | int }},
             "CacheHardTTLMS": {{ $mysqlAuth.cacheHardTtlMs | int }},
             "AdminUsers": {{ join "," $mysqlAuth.adminUsers | quote }}

@@ -54,6 +54,9 @@ jobs:
         - name: Fail-closed data node probe tests
           run: ./test_scripts/probe-fail-closed-test.sh
 
+        - name: lakeSync and MySQL login render tests
+          run: ./test_scripts/lakesync-render-test.sh
+
         - name: Data node wait tests
           run: ./test_scripts/wait-datanodes-test.sh
 

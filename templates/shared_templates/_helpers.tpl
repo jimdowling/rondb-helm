@@ -206,6 +206,14 @@ storageClassName: {{ .Values.resources.requests.storage.classes.binlogFiles | qu
 {{- end }}
 
 {{/*
+"true" when lakeSync is enabled, empty otherwise. The values of lakeSync may be
+absent, for the reason given below for timeoutsMinutes.waitAllDatanodes.
+*/}}
+{{- define "rondb.lakesync.enabled" -}}
+{{- if (.Values.lakesync | default dict).enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
 Wait until every node group has a started ndbmtd, then for at most
 timeoutsMinutes.waitAllDatanodes until every active ndbmtd is started. For
 consumers that only need an operational cluster: MySQLds and SQL Jobs.
@@ -852,13 +860,15 @@ render 0, which the kubelet floors to ~2s.
 {{- define "rondb.gracePeriod" -}}
 {{- $default := 30 -}}
 {{- if eq .component "ndbmtds" -}}{{- $default = 300 -}}{{- end -}}
+{{- /* lakeSync, which no chart with the integer form had, takes up to 90s to stop. */ -}}
+{{- if eq .component "lakesync" -}}{{- $default = 120 -}}{{- end -}}
 {{- $g := .v.terminationGracePeriodSeconds -}}
 {{- if kindIs "map" $g -}}
 {{- index $g .component | default $default | int -}}
 {{- else if eq .component "ndbmtds" -}}
 {{- $g | default $default | int -}}
 {{- else -}}
-30
+{{- $default -}}
 {{- end -}}
 {{- end }}
 
